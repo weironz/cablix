@@ -1,0 +1,25 @@
+# Rust / Cargo build outputs
+/target/
+**/*.rs.bk
+
+# Dioxus / Web WASM artifacts
+/dist/
+/.dx/
+**/wasm-split-output/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local offline SQLite databases & snapshots
+*.db
+*.db-shm
+*.db-wal
+/.cablix-local/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/settings.json

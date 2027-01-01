@@ -1,0 +1,121 @@
+# ==============================================================================
+# Cablix 生产环境容器编排 (Production Compose)
+# 用法:
+#   单节点全功能部署:             docker compose -f compose.prod.yml up -d
+#   API 与后台 Worker 读写分离:   CABLIX_ROLE=api docker compose -f compose.prod.yml --profile split-worker up -d
+# ==============================================================================
+
+name: cablix-prod
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cablix-postgres
+    restart: always
+    shm_size: 512mb
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?请在 .env 中设置 POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置高强度 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-cablix}
+    volumes:
+      - cablix_prod_pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/01-extensions.sql:ro
+    networks:
+      - cablix-internal
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "effective_cache_size=1536MB"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "wal_compression=on"
+      - "-c"
+      - "max_connections=300"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB:-cablix}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # 独立一次性数据库 Schema 迁移任务，避免多实例并发启动时的迁移锁竞争
+  cablix-migrate:
+    image: ${CABLIX_IMAGE_REPO:-cablix-server}:${CABLIX_IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cablix}
+      CABLIX_LOG_LEVEL: info
+    networks:
+      - cablix-internal
+    command: ["migrate"]
+
+  cablix-server:
+    image: ${CABLIX_IMAGE_REPO:-cablix-server}:${CABLIX_IMAGE_TAG:-latest}
+    container_name: cablix-server
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cablix-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${CABLIX_HTTP_PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cablix}
+      CABLIX_LISTEN_ADDR: 0.0.0.0:8080
+      CABLIX_ROLE: ${CABLIX_ROLE:-all}
+      CABLIX_SECRET_KEY: ${CABLIX_SECRET_KEY:?请在 .env 中设置高熵 CABLIX_SECRET_KEY}
+      CABLIX_LOG_LEVEL: ${CABLIX_LOG_LEVEL:-info,cablix=info,sqlx=warn}
+      CABLIX_ENABLE_MCP_HTTP: ${CABLIX_ENABLE_MCP_HTTP:-true}
+      CABLIX_INTEGRATION_CACHE_TTL_MS: ${CABLIX_INTEGRATION_CACHE_TTL_MS:-1000}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - cablix-internal
+      - cablix-edge
+    command: ["run", "--role", "${CABLIX_ROLE:-all}"]
+
+  # 可选水平扩展后台任务节点（Webhook 投递、网络自动发现对账、大批量异步导入）
+  cablix-worker:
+    image: ${CABLIX_IMAGE_REPO:-cablix-server}:${CABLIX_IMAGE_TAG:-latest}
+    profiles: ["split-worker"]
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cablix-migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-cablix}
+      CABLIX_ROLE: worker
+      CABLIX_SECRET_KEY: ${CABLIX_SECRET_KEY}
+      CABLIX_LOG_LEVEL: ${CABLIX_LOG_LEVEL:-info,cablix=info,sqlx=warn}
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - cablix-internal
+    healthcheck:
+      disable: true
+    command: ["run", "--role", "worker"]
+
+networks:
+  cablix-internal:
+    internal: true
+  cablix-edge:
+
+volumes:
+  cablix_prod_pgdata:

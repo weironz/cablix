@@ -1,0 +1,30 @@
+# ==============================================================================
+# Cablix 本地联调 Prometheus 配置 (对接 Cablix 原生 /metrics 与 http_sd 服务发现)
+# ==============================================================================
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  # 1. 抓取 Cablix 自身系统指标与基础设施容量水位指标 (IPAM 地址池利用率、机柜电力分配率、Apalis 队列深度)
+  - job_name: "cablix-self"
+    metrics_path: "/metrics"
+    static_configs:
+      - targets: ["host.docker.internal:8080"]
+
+  # 2. 通过 Cablix 原生内置 http_sd 端点动态发现数据中心服务器、BMC (IPMI/Redfish) 与交换机监控目标
+  #    启动鉴权后可在 http_sd_configs 下配置 authorization bearer_token (使用只读 integration:prometheus scope token)
+  - job_name: "cablix-dcim-nodes"
+    relabel_configs:
+      - source_labels: [__meta_cablix_site]
+        target_label: site
+      - source_labels: [__meta_cablix_rack]
+        target_label: rack
+      - source_labels: [__meta_cablix_u_position]
+        target_label: u_pos
+      - source_labels: [__meta_cablix_device_role]
+        target_label: role
+      - source_labels: [__meta_cablix_tenant]
+        target_label: tenant
+    static_configs: []

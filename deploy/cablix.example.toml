@@ -1,0 +1,36 @@
+# ==============================================================================
+# Cablix Server 配置文件模板 (cablix.example.toml)
+# 亦可全部通过同名环境变量 (前缀 CABLIX_ 或 DATABASE_URL) 覆盖
+# ==============================================================================
+
+[server]
+listen_addr = "0.0.0.0:8080"
+# 运行角色: "all" (默认单机全功能) | "api" (仅网关与前端) | "worker" (仅后台队列)
+role = "all"
+web_dist_dir = "/app/web"
+log_level = "info,cablix=info,sqlx=warn"
+
+[database]
+# 对应环境变量: DATABASE_URL
+url = "postgres://cablix:cablix_dev_pwd@127.0.0.1:5432/cablix"
+max_connections = 50
+min_connections = 5
+acquire_timeout_secs = 5
+
+[auth]
+# 生产环境请替换为至少 32 字节的高熵随机密钥 (对应环境变量 CABLIX_SECRET_KEY)
+secret_key = "replace_me_with_high_entropy_secret_in_production"
+token_default_ttl_days = 90
+
+[integrations]
+# 是否在 cablix-server 上暴露远端 Streamable HTTP /mcp 端点
+enable_mcp_http = true
+# Prometheus http_sd 与 Ansible Dynamic Inventory 内存快照缓存防抖窗口（毫秒）
+# 当 changelog_seq 未发生变更时，直接从内存零 SQL 返回万级主机/监控目标快照
+snapshot_cache_ttl_ms = 1000
+
+[telemetry_overlay]
+# 可选：关联外部 Prometheus / VictoriaMetrics 只读查询端点，用于在 3D 机柜与网络拓扑上实时叠加真实功耗、进风温度与光衰指标（不写入 PostgreSQL 事实库）
+enabled = false
+query_endpoint = ""
+alertmanager_webhook_secret = ""

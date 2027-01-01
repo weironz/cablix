@@ -1,0 +1,70 @@
+# ==============================================================================
+# Cablix 本地研发基础设施编排 (Development Compose)
+# 用法:
+#   基础数据库启动:       docker compose -f compose.dev.yml up -d
+#   含 Prometheus 联调:   docker compose -f compose.dev.yml --profile monitoring up -d
+#   含 OTel/Jaeger 追踪:  docker compose -f compose.dev.yml --profile observability up -d
+# ==============================================================================
+
+name: cablix-dev
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cablix-dev-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cablix}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cablix_dev_pwd}
+      POSTGRES_DB: ${POSTGRES_DB:-cablix}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - cablix_dev_pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init-extensions.sql:/docker-entrypoint-initdb.d/01-extensions.sql:ro
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "max_connections=200"
+      - "-c"
+      - "log_statement=none"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cablix} -d ${POSTGRES_DB:-cablix}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: cablix-dev-prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./deploy/prometheus/prometheus.dev.yml:/etc/prometheus/prometheus.yml:ro
+      - cablix_dev_promdata:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+      - "--web.enable-lifecycle"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.64.0
+    container_name: cablix-dev-jaeger
+    profiles: ["observability"]
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686" # Jaeger Web UI
+      - "127.0.0.1:4317:4317"   # OTLP gRPC
+      - "127.0.0.1:4318:4318"   # OTLP HTTP
+
+volumes:
+  cablix_dev_pgdata:
+  cablix_dev_promdata:
