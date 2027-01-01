@@ -391,6 +391,7 @@ cablix/
 │   └── prometheus/             # Prometheus http_sd 服务发现与自监控联调配置
 ├── docs/
 │   ├── ARCHITECTURE.md         # 架构设计与技术选型规范（本文档）
+│   ├── UI_DESIGN.md            # UI/UX 三栏工作台、2D/3D/拓扑交互手势与视觉 Token 规范
 │   └── DEVELOPMENT_PLAN.md     # M0 ~ M6 分阶段开发计划与验收标准
 ├── migrations/                 # SQLx 数据库迁移脚本 (PostgreSQL 17+)
 ├── crates/
